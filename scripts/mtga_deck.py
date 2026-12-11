@@ -28,9 +28,15 @@ SCRIPTS = {
 
 
 def run(script, extra):
-    """Run a sibling script with extra args, returning its exit code."""
+    """Run a sibling script with extra args, returning its exit code.
+
+    The caller's working directory is preserved so relative deck paths,
+    globs, and --pool values resolve against where the CLI was invoked,
+    not the repository root. Sibling scripts already use absolute paths
+    for their default repository resources.
+    """
     cmd = [sys.executable, script] + extra
-    return subprocess.run(cmd, cwd=ROOT)
+    return subprocess.run(cmd)
 
 
 def main():
@@ -104,14 +110,14 @@ def main():
         if args.format:
             extra += ["--format", args.format]
         code = run(SCRIPTS["deck_check"], matched + extra).returncode
-        if code != 0:
-            return code
         rep_extra = ["--pool", os.path.join(ROOT, "pool.json")]
         if matched:
             rep_extra += ["--decks"] + matched
         if args.format:
             rep_extra += ["--format", args.format]
-        return run(SCRIPTS["report"], rep_extra).returncode
+        report_code = run(SCRIPTS["report"], rep_extra).returncode
+        # Preserve nonzero status from deck checks even if the report runs clean.
+        return code if code != 0 else report_code
 
     return 1
 

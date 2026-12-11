@@ -104,7 +104,7 @@ def _infer_format(path):
     return "standard"
 
 
-def validate_decks(deck_globs, fmt=None):
+def validate_decks(deck_globs, fmt=None, pool_path=POOL):
     """Run deck_check.py --quiet on every deck matching the globs.
 
     Returns (results, aggregate). results is a list of per-deck dicts;
@@ -125,8 +125,18 @@ def validate_decks(deck_globs, fmt=None):
             total += 1
             continue
         f = fmt or _infer_format(p)
-        cmd = [sys.executable, DECK_CHECK, p, "--format", f, "--quiet"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+        abs_path = os.path.abspath(p)
+        cmd = [
+            sys.executable,
+            DECK_CHECK,
+            abs_path,
+            "--format",
+            f,
+            "--quiet",
+            "--pool",
+            pool_path,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
         out = (proc.stdout + proc.stderr).strip()
         ok = proc.returncode == 0
         total += 1
@@ -177,7 +187,7 @@ def main():
                                          f"Run scripts/pool.py first."}
 
     if args.decks:
-        results, aggregate = validate_decks(args.decks, args.format)
+        results, aggregate = validate_decks(args.decks, args.format, args.pool)
         report["decks"] = {
             "total": aggregate["total"],
             "legal": aggregate["legal"],
@@ -191,19 +201,31 @@ def main():
             "details": results,
         }
 
+    # Derive exit status from report problems, not output format.
+    ok = True
+    coll = report["collection"]
+    if "error" in coll:
+        ok = False
+    else:
+        if coll["standard_banned_owned"]:
+            ok = False
+        if coll["competitive_brawl_banned_owned"]:
+            ok = False
+        if coll["standard_brawl_banned_owned"]:
+            ok = False
+    if args.decks and report["decks"]["illegal"] > 0:
+        ok = False
+
     if args.json:
         print(json.dumps(report, indent=2))
-        sys.exit(0)
+        sys.exit(0 if ok else 1)
 
     # Human-readable
     print("=" * 68)
     print("TRUSTWORTHINESS REPORT")
     print("=" * 68)
-    coll = report["collection"]
-    ok = True
     if "error" in coll:
         print(f"Collection: {coll['error']}")
-        ok = False
     else:
         print(f"Distinct cards : {coll['distinct_cards']}")
         print(f"Total copies   : {coll['total_copies']}")
@@ -212,12 +234,10 @@ def main():
             print(f"Standard BANNED owned ({len(coll['standard_banned_owned'])}):")
             for n in coll["standard_banned_owned"]:
                 print(f"    ! {n}")
-            ok = False
         if coll["competitive_brawl_banned_owned"]:
             print(f"Competitive Brawl BANNED owned ({len(coll['competitive_brawl_banned_owned'])}):")
             for n in coll["competitive_brawl_banned_owned"][:20]:
                 print(f"    ! {n}")
-            ok = False
         if coll["standard_brawl_banned_owned"]:
             print(f"Standard Brawl BANNED owned ({len(coll['standard_brawl_banned_owned'])}):")
             for n in coll["standard_brawl_banned_owned"]:
@@ -242,7 +262,6 @@ def main():
             print("RESULT: all decks legal and affordable")
         else:
             print(f"RESULT: {d['illegal']} deck(s) have problem(s)")
-            ok = False
     else:
         print("No decks validated (pass --decks 'decks/*.txt' to include deck checks).")
     print()
