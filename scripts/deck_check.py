@@ -77,10 +77,16 @@ def norm(name):
 class Cards:
     """Card lookup backed by pool.json, falling back to Scryfall."""
 
-    def __init__(self):
+    def __init__(self, pool_path=POOL):
+        """Card lookup backed by pool.json, falling back to Scryfall.
+
+        pool_path overrides the default repository pool.json so callers can
+        validate decks against an alternate collection (e.g. a --pool selection
+        from the trustworthiness report).
+        """
         self.by_norm = {}
-        if os.path.exists(POOL):
-            pool = json.load(open(POOL, encoding="utf-8"))["pool"]
+        if os.path.exists(pool_path):
+            pool = json.load(open(pool_path, encoding="utf-8"))["pool"]
             for name, e in pool.items():
                 rec = dict(e, name=name, owned=e.get("qty", 0))
                 self.by_norm[norm(name)] = rec
@@ -520,13 +526,14 @@ def main():
     ap.add_argument("decks", nargs="+")
     ap.add_argument("--format", choices=("standard", "standardbrawl", "brawl"))
     ap.add_argument("--quiet", action="store_true", help="one line per deck")
+    ap.add_argument("--pool", default=POOL, help="path to pool.json")
     args = ap.parse_args()
 
     paths = []
     for d in args.decks:
         paths.extend(sorted(glob.glob(d)) or [d])
 
-    cards = Cards()
+    cards = Cards(args.pool)
     allok = True
     for p in paths:
         if not os.path.exists(p):
